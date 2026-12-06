@@ -1,4 +1,4 @@
-pandas==3.1.1
+pandas==3.1.2
 pyarrow==26.0.1
 numpy==2.5.4
 yfinance==1.8.0

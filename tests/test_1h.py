@@ -217,7 +217,7 @@ def test_all_workflows_use_latest_actions_uv_and_python_315():
     for workflow in workflows:
         text = workflow.read_text()
         assert 'actions/checkout@v7' in text, workflow.name
-        assert 'astral-sh/setup-uv@v10' in text, workflow.name
+        assert 'astral-sh/setup-uv@v10.4.2' in text, workflow.name
         assert 'python-version: \'3.15\'' in text, workflow.name
         assert 'uv pip install -r requirements.txt' in text, workflow.name
         assert 'actions/checkout@v6' not in text, workflow.name

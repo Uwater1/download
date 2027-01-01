@@ -15,6 +15,9 @@ on:
         required: false
         default: ''
 
+  repository_dispatch:
+    types: [download-1h]
+
 concurrency:
   group: financial-data-writes
   cancel-in-progress: false
@@ -49,8 +52,8 @@ jobs:
         id: download
         shell: bash
         env:
-          INPUT_TICKERS: ${{ inputs.tickers }}
-          INPUT_LIMIT: ${{ inputs.limit }}
+          INPUT_TICKERS: ${{ github.event.inputs.tickers || github.event.client_payload.tickers }}
+          INPUT_LIMIT: ${{ github.event.inputs.limit || github.event.client_payload.limit }}
           SEC_USER_AGENT: ${{ vars.SEC_USER_AGENT }}
         run: |
           args=()

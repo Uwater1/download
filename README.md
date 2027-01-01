@@ -18,11 +18,14 @@ Yahoo access requires `query1.finance.yahoo.com`, `query2.finance.yahoo.com`, `f
 /workspace/download-env/bin/python download_data.py
 /workspace/download-env/bin/python download_2m.py
 /workspace/download-env/bin/python 5m.py
+/workspace/download-env/bin/python download_1h.py
 /workspace/download-env/bin/python download_options.py
 /workspace/download-env/bin/python download_options_yq.py
 ```
 
 Use `--tickers aapl` and `--output-root /tmp/price-smoke` for a small isolated check. Options also accept `--max-expirations 1`. Defaults include all configured assets. One-minute requests cover eight days; two- and five-minute requests cover sixty days, subject to Yahoo availability.
+
+`download_1h.py` (also runnable as `python 1h.py`) fetches the complete US stock ticker universe from the SEC's `company_tickers_exchange.json` (with `company_tickers.json` fallback), then downloads `interval='1h'` with `period='max'` (Yahoo/yfinance's 730-day limit for hourly bars). Results are merged into `history/1h/<Yahoo-symbol>.parquet` with Zstandard level 17 compression. Because the SEC list includes symbols that may have no Yahoo history, individual failures are logged and the run succeeds when at least one symbol succeeds; use `--fail-on-error` to make any failure exit nonzero. Use `--tickers`, `--tickers-file`, or `--limit` for isolated checks, and override the SEC User-Agent with `SEC_USER_AGENT` if needed.
 
 Price snapshots are written to `downloads/<interval>/<UTC-date>/<Yahoo-symbol>.parquet` and immediately merged into `history/<interval>/<Yahoo-symbol>.parquet`. Schema: `Datetime, Open, High, Low, Close, Volume`. Timestamps retain UTC timezone information; numeric prices use float64 without rounding. Adjustment is explicitly enabled to retain the previous yfinance behavior. The latest downloaded observation wins timestamp collisions. Intervals are never mixed.
 
@@ -51,7 +54,7 @@ The old `missing.md` report used a simplified session heuristic and is not a rel
 
 ## Automation
 
-GitHub Actions use Python 3.12 and the pinned dependency file. The weekly workflow runs Saturday at 05:44 UTC; other download workflows are manual. Data-writing workflows share a concurrency group. Dependency pull requests run the separate test workflow and do not download or push market data. Local setup does not trigger Actions or push changes.
+GitHub Actions use Python 3.12 and the pinned dependency file. The weekly workflow runs Saturday at 05:44 UTC; the `download_1h.yml` workflow also runs weekly (Saturday at 06:44 UTC) and downloads all US stocks' maximum available 1h history into `history/1h/`. Other download workflows are manual. Data-writing workflows share a concurrency group. Dependency pull requests run the separate test workflow and do not download or push market data. Local setup does not trigger Actions or push changes.
 
 ## License
 

@@ -12,7 +12,7 @@ TICKERS = dict(gold='GC=F', silver='SI=F', oil='CL=F', BTC='BTC-USD', ETH='ETH-U
               audusd='AUDUSD=X', usdchf='CHF=X')
 COLS = ['Datetime', 'Open', 'High', 'Low', 'Close', 'Volume']
 
-def write_parquet(df, path):
+def write_parquet(df, path, compression_level=None):
     path = Path(path)
     if path.suffix != '.parquet':
         raise ValueError('Output must use .parquet')
@@ -20,7 +20,10 @@ def write_parquet(df, path):
     fd, temporary = tempfile.mkstemp(dir=path.parent, suffix='.parquet')
     os.close(fd)
     try:
-        df.to_parquet(temporary, index=False, compression='zstd')
+        options = {'compression': 'zstd'}
+        if compression_level is not None:
+            options['compression_level'] = compression_level
+        df.to_parquet(temporary, index=False, **options)
         pd.testing.assert_frame_equal(df.reset_index(drop=True), pd.read_parquet(temporary))
         os.replace(temporary, path)
     finally:

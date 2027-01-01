@@ -1,4 +1,4 @@
-"""Download max-history 1h US stock prices into history/1h as Zstd-17 Parquet."""
+"""Download max-history 1h US stocks, global indexes, and major ETFs into history/1h."""
 import argparse
 import json
 import os
@@ -27,12 +27,87 @@ SEC_TICKER_URLS = (
     'https://www.sec.gov/files/company_tickers.json',
 )
 DEFAULT_USER_AGENT = 'Financial Data Downloader research@example.com'
-SYMBOL_RE = re.compile(r'^[A-Z0-9][A-Z0-9\-]{0,14}$')
+SYMBOL_RE = re.compile(r'^(?:\^)?[A-Z0-9][A-Z0-9.\-]{0,19}$')
+
+US_INDEX_SYMBOLS = (
+    '^GSPC', '^NDX', '^IXIC', '^DJI', '^RUT', '^NYA', '^XAX',
+    '^VIX', '^VXN', '^VXD', '^RVX', '^OVX', '^GVZ', '^VVIX',
+    '^TNX', '^TYX', '^FVX', '^IRX',
+    '^SOX', '^HUI', '^XAU', '^OSX', '^DJT', '^DJU', '^SP500TR', '^SPGSCI',
+)
+
+GLOBAL_INDEX_SYMBOLS = (
+    # Americas
+    '^GSPTSE', '^MXX', '^BVSP', 'MERV.BA', 'BVL.LM',
+    # Europe
+    '^FTSE', '^FTMC', '^GDAXI', '^MDAXI', '^SDAXI', '^TECDAX',
+    '^FCHI', '^STOXX50E', '^STOXX', '^AEX', '^BFX', '^IBEX',
+    '^SSMI', '^ATX', '^OMX', '^OMXC25', '^OMXH25', 'OSEAX.OL', 'OSEBX.OL',
+    '^ISEQ', 'PSI20.LS', 'WIG20.WA', 'FTSEMIB.MI', 'XU100.IS',
+    # Asia-Pacific
+    '^N225', '^HSI', '^HSCE', '000001.SS', '000016.SS', '000300.SS',
+    '399001.SZ', '^KS11', '^KQ11', '^TWII', '^STI', '^KLSE', '^JKSE',
+    '^SET', 'PSEI.PS', '^AXJO', '^AORD', '^NZ50', '^BSESN', '^NSEI',
+    '^NSEBANK',
+    # Middle East and Africa
+    '^TA125.TA', '^TASI.SR', '^JN0U.JO', '^CASE30', 'DFMGI.AE',
+)
+
+INDEX_SYMBOLS = tuple(dict.fromkeys(US_INDEX_SYMBOLS + GLOBAL_INDEX_SYMBOLS))
+
+MAJOR_ETF_SYMBOLS = (
+    # Broad US market
+    'SPY', 'QQQ', 'DIA', 'IWM', 'VTI', 'VOO', 'IVV', 'ITOT', 'SPLG', 'SCHB',
+    'SCHX', 'VV', 'VTHR', 'IWB', 'IWV', 'IWF', 'IWD', 'IWO', 'IWN', 'IWP',
+    'IWR', 'IWS', 'VO', 'VB', 'VOT', 'VOE', 'VBR', 'VTV', 'VUG', 'VIG',
+    'VYM', 'VYMI', 'QQQM', 'QQQJ', 'ONEQ', 'EPS', 'PRF', 'FNDX', 'SPYG',
+    'SPYV', 'SPYD', 'SPHQ', 'SPHD', 'NOBL', 'QUAL', 'MTUM', 'VLUE', 'SIZE',
+    'USMV', 'SPLV', 'DVY', 'HDV', 'DGRO', 'DIVO', 'JEPI', 'JEPQ', 'XYLD',
+    'QYLD', 'RYLD', 'SDY',
+    # Small and mid caps
+    'IJR', 'IJH', 'IJT', 'IJS', 'IJK', 'MDY', 'SLYG', 'SLYV', 'MVV',
+    'SCHA', 'SCHM', 'SPSM', 'SPMD',
+    # International and global
+    'VXUS', 'VEU', 'VEA', 'VWO', 'VSS', 'SCZ', 'EFA', 'EEM', 'IEFA', 'IEMG',
+    'ACWI', 'ACWX', 'AAXJ', 'EWJ', 'EWG', 'EWU', 'EWQ', 'EWI', 'EWN', 'EWP',
+    'EWO', 'EWK', 'EWD', 'EWH', 'EWS', 'EWT', 'EWW', 'EWY', 'EWZ', 'EWA',
+    'EWC', 'EWM', 'EZA', 'TUR', 'EIDO', 'THD', 'EPHE', 'VNM', 'INDA', 'SMIN',
+    'EPI', 'KWEB', 'FXI', 'MCHI', 'ASHR', 'GXC', 'CQQQ', 'KBA', 'SCHF',
+    'SCHE', 'SCHC',
+    # Sectors and industries
+    'XLF', 'XLK', 'XLE', 'XLV', 'XLY', 'XLP', 'XLI', 'XLB', 'XLRE', 'XLU',
+    'XLC', 'SMH', 'SOXX', 'PSI', 'XBI', 'IBB', 'XPH', 'XRT', 'XOP', 'XME',
+    'XHB', 'ITB', 'KRE', 'KBE', 'KIE', 'IAK', 'IAT', 'IYR', 'ITA', 'JETS',
+    'IYT', 'XAR', 'PPA', 'XTL', 'XTN', 'IHI', 'IHF', 'IYK', 'IYC', 'IYG',
+    'IYF', 'IYH', 'IYJ', 'IYM', 'IYE', 'IYW', 'IYZ',
+    # Commodities
+    'GLD', 'IAU', 'SLV', 'USO', 'UNG', 'UCO', 'SCO', 'DBA', 'DBC', 'GSG',
+    'PDBC', 'COMT', 'GDX', 'GDXJ', 'SIL', 'SILJ', 'PPLT', 'PALL', 'CPER',
+    'WOOD', 'CUT', 'URA', 'URNM', 'LIT', 'REMX', 'COPX', 'PICK', 'GNR',
+    # Bonds and income
+    'AGG', 'BND', 'BNDX', 'TLT', 'IEF', 'SHY', 'GOVT', 'EDV', 'ZROZ', 'TIP',
+    'SCHP', 'LQD', 'VCIT', 'VCSH', 'VGIT', 'VGLT', 'VGSH', 'HYG', 'JNK',
+    'BKLN', 'SRLN', 'EMB', 'PCY', 'MUB', 'TFI', 'VTEB', 'MBB', 'VMBS',
+    'BSV', 'BIV', 'BLV', 'FLOT', 'ICSH', 'SGOV', 'BIL', 'SHV', 'TBIL',
+    'USFR', 'JPST', 'MINT', 'NEAR',
+    # Real estate
+    'VNQ', 'VNQI', 'ICF', 'REET', 'SCHH', 'RWR',
+    # Thematic and leveraged
+    'ARKK', 'ARKQ', 'ARKW', 'ARKG', 'ARKF', 'ARKX', 'ICLN', 'TAN', 'FAN',
+    'PBW', 'QCLN', 'BOTZ', 'ROBO', 'AIQ', 'SKYY', 'CLOU', 'WCLD', 'HACK',
+    'BUG', 'GAMR', 'ESPO', 'BETZ', 'MJ', 'YOLO', 'MSOS', 'TQQQ',
+    'SQQQ', 'SPXL', 'SPXU', 'UPRO', 'TNA', 'TZA', 'SOXL', 'SOXS',
+)
 
 
 def normalize_symbol(symbol):
-    """Return a safe Yahoo-style uppercase ticker symbol."""
-    symbol = str(symbol).strip().upper().replace('.', '-')
+    """Return a safe Yahoo-style uppercase ticker or index symbol."""
+    symbol = str(symbol).strip().upper()
+    if symbol and not symbol.startswith('^') and '.' in symbol:
+        # SEC class shares use BRK.B while Yahoo uses BRK-B; preserve exchange
+        # suffixes such as FTSEMIB.MI and XU100.IS used by Yahoo global indexes.
+        if not re.search(r'\.[A-Z]{2,3}$', symbol):
+            symbol = symbol.replace('.', '-')
     if not SYMBOL_RE.fullmatch(symbol):
         raise ValueError(f'Invalid ticker symbol: {symbol!r}')
     return symbol
@@ -115,6 +190,24 @@ def fetch_us_tickers(user_agent=None, timeout=30, urls=SEC_TICKER_URLS):
 
 # Backwards-friendly alias for callers that refer to the SEC source by name.
 fetch_sec_tickers = fetch_us_tickers
+
+
+def fetch_universe_tickers(
+    user_agent=None,
+    timeout=30,
+    include_stocks=True,
+    include_indexes=True,
+    include_etfs=True,
+):
+    """Return sorted unique symbols for US stocks, global indexes, and major ETFs."""
+    symbols = set()
+    if include_stocks:
+        symbols.update(fetch_us_tickers(user_agent=user_agent, timeout=timeout))
+    if include_indexes:
+        symbols.update(INDEX_SYMBOLS)
+    if include_etfs:
+        symbols.update(MAJOR_ETF_SYMBOLS)
+    return sorted(symbols)
 
 
 def load_tickers_file(path):
@@ -211,6 +304,7 @@ def download_symbols(
     retry_wait=5.0,
     sleep_between_batches=1.0,
     compression_level=COMPRESSION_LEVEL,
+    skip_existing=False,
 ):
     """Download and save 1h history for symbols; return success/failure statistics."""
     symbols = list(dict.fromkeys(normalize_symbol(symbol) for symbol in symbols))
@@ -219,10 +313,23 @@ def download_symbols(
     if batch_size < 1:
         raise ValueError('batch_size must be at least 1')
 
+    original_total = len(symbols)
+    skipped = []
+    if skip_existing:
+        remaining = []
+        for symbol in symbols:
+            if (history_dir / f'{symbol}.parquet').exists():
+                skipped.append(symbol)
+            else:
+                remaining.append(symbol)
+        symbols = remaining
+
     downloaded = []
     unchanged = []
     failed = {}
     total = len(symbols)
+    if skipped:
+        print(f'Skipping {len(skipped)} symbols with existing history/1h files', flush=True)
 
     for start in range(0, total, batch_size):
         batch = symbols[start:start + batch_size]
@@ -264,7 +371,9 @@ def download_symbols(
         'downloaded': downloaded,
         'unchanged': unchanged,
         'failed': failed,
-        'total': total,
+        'skipped': skipped,
+        'attempted': total,
+        'total': original_total,
     }
 
 
@@ -296,13 +405,23 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         '--tickers', '--symbols', dest='tickers', nargs='+',
-        help='Explicit symbols to download (default: all US stocks from SEC)',
+        help='Explicit symbols to download (default: all US stocks, global indexes, and major ETFs)',
     )
     parser.add_argument(
         '--tickers-file', type=Path,
-        help='SEC JSON or newline/CSV ticker file to use instead of fetching SEC',
+        help='SEC JSON or newline/CSV ticker file to use instead of the default universe',
     )
     parser.add_argument('--output-root', type=Path, default=ROOT)
+    parser.add_argument(
+        '--skip-existing', action='store_true',
+        help='Skip symbols that already have a history/1h parquet file',
+    )
+    parser.add_argument('--no-stocks', action='store_true',
+                        help='Exclude US stocks from the default universe')
+    parser.add_argument('--no-indexes', action='store_true',
+                        help='Exclude global indexes from the default universe')
+    parser.add_argument('--no-etfs', action='store_true',
+                        help='Exclude major ETFs from the default universe')
     parser.add_argument('--batch-size', type=int, default=50)
     parser.add_argument('--timeout', type=float, default=30)
     parser.add_argument('--retries', type=int, default=2)
@@ -328,7 +447,11 @@ def main(argv=None):
     elif args.tickers_file:
         symbols = load_tickers_file(args.tickers_file)
     else:
-        symbols = fetch_us_tickers()
+        symbols = fetch_universe_tickers(
+            include_stocks=not args.no_stocks,
+            include_indexes=not args.no_indexes,
+            include_etfs=not args.no_etfs,
+        )
 
     if args.limit is not None:
         symbols = symbols[:max(0, args.limit)]
@@ -346,11 +469,14 @@ def main(argv=None):
         retry_wait=args.retry_wait,
         sleep_between_batches=args.sleep,
         compression_level=COMPRESSION_LEVEL,
+        skip_existing=args.skip_existing,
     )
 
     print(
         f"Completed: {len(stats['downloaded'])} updated, "
-        f"{len(stats['unchanged'])} unchanged, {len(stats['failed'])} failed"
+        f"{len(stats['unchanged'])} unchanged, "
+        f"{len(stats['failed'])} failed, "
+        f"{len(stats['skipped'])} skipped"
     )
     if stats['failed']:
         examples = ', '.join(list(stats['failed'])[:20])
@@ -358,7 +484,7 @@ def main(argv=None):
         print(f"Failed symbols: {examples}{suffix}")
 
     successful = len(stats['downloaded']) + len(stats['unchanged'])
-    if successful == 0:
+    if stats['attempted'] > 0 and successful == 0:
         raise SystemExit('Downloads failed for all symbols')
     if args.fail_on_error and stats['failed']:
         raise SystemExit(f"Downloads failed for {len(stats['failed'])} symbols")

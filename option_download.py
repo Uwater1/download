@@ -53,11 +53,17 @@ def main(provider='yfinance'):
                         count += save_chain(df, symbol, expiration, kind, provider, args.output_root, day)
                     time.sleep(0.4)
             else:
-                from yahooquery import Ticker
-                chain = Ticker(symbol).option_chain
-                if not isinstance(chain, pd.DataFrame) or chain.empty:
+                from yahooquery import Client
+                with Client() as client:
+                    result = client.options(symbol)
+                data = getattr(result, 'data', result)
+                contracts = data.get(symbol) if isinstance(data, dict) else data
+                if not isinstance(contracts, list) or not contracts:
                     raise ValueError('Provider returned no option chains')
-                chain = chain.reset_index().rename(columns={'option_type': 'optionType', 'contract_symbol': 'contractSymbol'})
+                chain = pd.DataFrame(contracts)
+                chain = chain.rename(columns={'option_type': 'optionType', 'contract_symbol': 'contractSymbol'})
+                if 'optionType' not in chain or 'expiration' not in chain:
+                    raise ValueError('Provider returned incomplete option chain fields')
                 groups = list(chain.groupby(['expiration', 'optionType'], sort=True))
                 allowed = sorted(chain.expiration.unique())
                 if args.max_expirations:

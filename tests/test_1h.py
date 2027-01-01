@@ -125,9 +125,101 @@ def test_1h_download_partial_failure_and_all_failure(tmp_path, monkeypatch):
         download_1h.main()
 
 
-def test_1h_workflow_exists():
-    workflow = Path(__file__).resolve().parents[1] / '.github/workflows/download_1h.yml'
+def test_symbol_normalization_supports_indexes_and_exchange_suffixes():
+    assert download_1h.normalize_symbol('^gspc') == '^GSPC'
+    assert download_1h.normalize_symbol('FTSEMIB.MI') == 'FTSEMIB.MI'
+    assert download_1h.normalize_symbol('XU100.IS') == 'XU100.IS'
+    assert download_1h.normalize_symbol('BRK.B') == 'BRK-B'
+    for bad in ['', '../evil', 'BAD/SYMBOL', '^']:
+        with pytest.raises(ValueError):
+            download_1h.normalize_symbol(bad)
+
+
+def test_universe_includes_stocks_global_indexes_and_major_etfs(monkeypatch):
+    monkeypatch.setattr(download_1h, 'fetch_us_tickers', lambda **kw: ['AAPL', 'MSFT'])
+    symbols = download_1h.fetch_universe_tickers()
+    symbol_set = set(symbols)
+    assert len(symbols) == len(symbol_set)
+    assert {'AAPL', 'MSFT'} <= symbol_set
+    assert {'^GSPC', '^DJI', '^IXIC', '^VIX', '^GDAXI', '^FTSE', '^N225',
+            '^HSI', '^GSPTSE', '^BSESN', '^AXJO', 'FTSEMIB.MI'} <= symbol_set
+    assert {'SPY', 'QQQ', 'DIA', 'IWM', 'VTI', 'VOO', 'IVV', 'GLD', 'SLV',
+            'TLT', 'XLF', 'XLK', 'XLE', 'SMH', 'AGG', 'VEA', 'VWO'} <= symbol_set
+    indexes_only = download_1h.fetch_universe_tickers(
+        include_stocks=False, include_etfs=False
+    )
+    assert '^GSPC' in indexes_only and 'SPY' not in indexes_only
+    etfs_only = download_1h.fetch_universe_tickers(
+        include_stocks=False, include_indexes=False
+    )
+    assert 'SPY' in etfs_only and '^GSPC' not in etfs_only
+
+
+def test_skip_existing_does_not_redownload_present_symbols(tmp_path, monkeypatch):
+    history = tmp_path / 'history/1h'
+    history.mkdir(parents=True)
+    old_raw = price_frame(['AAPL'])
+    from storage import normalize_prices, write_parquet
+    write_parquet(normalize_prices(old_raw), history / 'AAPL.parquet')
+    old_bytes = (history / 'AAPL.parquet').read_bytes()
+
+    calls = []
+
+    def fake_download(target, *args, **kwargs):
+        calls.append(target)
+        targets = [target] if isinstance(target, str) else list(target)
+        return price_frame(targets)
+
+    monkeypatch.setattr(download_1h.yf, 'download', fake_download)
+    monkeypatch.setattr(download_1h.time, 'sleep', lambda _: None)
+    stats = download_1h.download_symbols(
+        ['AAPL', '^GSPC', 'SPY'], output_root=tmp_path, batch_size=2,
+        sleep_between_batches=0, skip_existing=True,
+    )
+    assert stats['skipped'] == ['AAPL']
+    assert sorted(stats['downloaded']) == ['SPY', '^GSPC']
+    assert stats['failed'] == {}
+    assert (history / 'AAPL.parquet').read_bytes() == old_bytes
+    assert (history / '^GSPC.parquet').exists()
+    assert (history / 'SPY.parquet').exists()
+    assert 'AAPL' not in calls
+    assert '^GSPC' in str(calls)
+
+    # When everything is already present, skip-existing completes successfully
+    # without invoking the provider.
+    monkeypatch.setattr(
+        download_1h.yf, 'download',
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError('should not download')),
+    )
+    stats = download_1h.main([
+        '--tickers', 'AAPL', '--output-root', str(tmp_path), '--skip-existing',
+    ])
+    assert stats['skipped'] == ['AAPL']
+    assert stats['attempted'] == 0
+
+
+def test_1h_workflow_is_manual_and_updated():
+    root = Path(__file__).resolve().parents[1]
+    workflow = root / '.github/workflows/download_1h.yml'
     text = workflow.read_text()
     assert 'download_1h.py' in text
     assert 'history/1h' in text
     assert 'workflow_dispatch' in text
+    assert 'skip_existing' in text
+    assert '--skip-existing' in text
+    assert 'schedule:' not in text
+    assert 'cron:' not in text
+
+
+def test_all_workflows_use_latest_actions_uv_and_python_315():
+    workflows = list((Path(__file__).resolve().parents[1] / '.github/workflows').glob('*.*ml'))
+    assert workflows
+    for workflow in workflows:
+        text = workflow.read_text()
+        assert 'actions/checkout@v7' in text, workflow.name
+        assert 'astral-sh/setup-uv@v10' in text, workflow.name
+        assert 'python-version: \'3.15\'' in text, workflow.name
+        assert 'uv pip install -r requirements.txt' in text, workflow.name
+        assert 'actions/checkout@v6' not in text, workflow.name
+        assert 'actions/setup-python@v6' not in text, workflow.name
+        assert 'python -m pip install' not in text, workflow.name

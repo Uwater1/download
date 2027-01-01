@@ -1,13 +1,13 @@
 # Financial Data Downloader
 
-Python 3.12 tools for Yahoo price and option downloads, with verified Zstandard-compressed Parquet storage. Run commands from this checkout; imports do not download data or create files.
+Python 3.15 tools for Yahoo price and option downloads, with verified Zstandard-compressed Parquet storage. Run commands from this checkout; imports do not download data or create files.
 
 ## Setup and validation
 
 ```sh
-python3.12 -m venv /workspace/download-env
-/workspace/download-env/bin/python -m pip install -r requirements.txt
-/workspace/download-env/bin/python -m pytest -q
+uv venv --python 3.15 .venv
+uv pip install -r requirements.txt
+.venv/bin/python -m pytest -q
 ```
 
 Yahoo access requires `query1.finance.yahoo.com`, `query2.finance.yahoo.com`, `fc.yahoo.com`, and potentially `finance.yahoo.com`, `guce.yahoo.com`, and `consent.yahoo.com`. Public downloads need no API key. A proxy denial or empty provider response causes a nonzero exit; partial successes are retained and reported.
@@ -15,17 +15,17 @@ Yahoo access requires `query1.finance.yahoo.com`, `query2.finance.yahoo.com`, `f
 ## Downloads
 
 ```sh
-/workspace/download-env/bin/python download_data.py
-/workspace/download-env/bin/python download_2m.py
-/workspace/download-env/bin/python 5m.py
-/workspace/download-env/bin/python download_1h.py
-/workspace/download-env/bin/python download_options.py
-/workspace/download-env/bin/python download_options_yq.py
+.venv/bin/python download_data.py
+.venv/bin/python download_2m.py
+.venv/bin/python 5m.py
+.venv/bin/python download_1h.py
+.venv/bin/python download_options.py
+.venv/bin/python download_options_yq.py
 ```
 
 Use `--tickers aapl` and `--output-root /tmp/price-smoke` for a small isolated check. Options also accept `--max-expirations 1`. Defaults include all configured assets. One-minute requests cover eight days; two- and five-minute requests cover sixty days, subject to Yahoo availability.
 
-`download_1h.py` (also runnable as `python 1h.py`) fetches the complete US stock ticker universe from the SEC's `company_tickers_exchange.json` (with `company_tickers.json` fallback), then downloads `interval='1h'` with `period='max'` (Yahoo/yfinance's 730-day limit for hourly bars). Results are merged into `history/1h/<Yahoo-symbol>.parquet` with Zstandard level 17 compression. Because the SEC list includes symbols that may have no Yahoo history, individual failures are logged and the run succeeds when at least one symbol succeeds; use `--fail-on-error` to make any failure exit nonzero. Use `--tickers`, `--tickers-file`, or `--limit` for isolated checks, and override the SEC User-Agent with `SEC_USER_AGENT` if needed.
+`download_1h.py` (also runnable as `.venv/bin/python 1h.py`) builds its default universe from the complete US stock ticker list in the SEC's `company_tickers_exchange.json` (with `company_tickers.json` fallback), a comprehensive list of US and global indexes, and major ETFs. It downloads `interval='1h'` with `period='max'` (Yahoo/yfinance's 730-day limit for hourly bars). Results are merged into `history/1h/<Yahoo-symbol>.parquet` with Zstandard level 17 compression. Because the combined universe includes symbols that may have no Yahoo history, individual failures are logged and the run succeeds when at least one attempted symbol succeeds; use `--fail-on-error` to make any failure exit nonzero. Use `--skip-existing` to avoid re-downloading symbols that already have a `history/1h` parquet, `--no-stocks` / `--no-indexes` / `--no-etfs` to select universe categories, and `--tickers`, `--tickers-file`, or `--limit` for isolated checks. Override the SEC User-Agent with `SEC_USER_AGENT` if needed.
 
 Price snapshots are written to `downloads/<interval>/<UTC-date>/<Yahoo-symbol>.parquet` and immediately merged into `history/<interval>/<Yahoo-symbol>.parquet`. Schema: `Datetime, Open, High, Low, Close, Volume`. Timestamps retain UTC timezone information; numeric prices use float64 without rounding. Adjustment is explicitly enabled to retain the previous yfinance behavior. The latest downloaded observation wins timestamp collisions. Intervals are never mixed.
 
@@ -34,8 +34,8 @@ Options are written to both `downloads/options/<provider>/<UTC-date>/` and `hist
 ## Legacy migration
 
 ```sh
-/workspace/download-env/bin/python combinator.py
-/workspace/download-env/bin/python combinator.py --delete-sources
+.venv/bin/python combinator.py
+.venv/bin/python combinator.py --delete-sources
 ```
 
 Migration reads existing CSV history and dated snapshots in chronological order, writes and reads back every Parquet output, records source/output SHA-256 hashes and row counts in `history/migration_manifest.json`, and removes sources only with `--delete-sources` after all checks pass. Unknown files, invalid data, or changed source hashes block deletion. Repeating migration after cleanup is a no-op.
@@ -54,7 +54,7 @@ The old `missing.md` report used a simplified session heuristic and is not a rel
 
 ## Automation
 
-GitHub Actions use Python 3.12 and the pinned dependency file. The weekly workflow runs Saturday at 05:44 UTC; the `download_1h.yml` workflow also runs weekly (Saturday at 06:44 UTC) and downloads all US stocks' maximum available 1h history into `history/1h/`. Other download workflows are manual. Data-writing workflows share a concurrency group. Dependency pull requests run the separate test workflow and do not download or push market data. Local setup does not trigger Actions or push changes.
+GitHub Actions use uv with Python 3.15 and the pinned dependency file. The weekly workflow runs Saturday at 05:44 UTC; `download_1h.yml` is manual-only (`workflow_dispatch` or the `download-1h` `repository_dispatch` event) and downloads maximum available 1h history for US stocks, global indexes, and major ETFs into `history/1h/`. Other download workflows are manual. Data-writing workflows share a concurrency group. Tests run on pull requests, pushes to `main`, and manual dispatch without downloading or pushing market data. Local setup does not trigger Actions or push changes.
 
 ## License
 

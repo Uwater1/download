@@ -104,8 +104,17 @@ def test_option_provider_pipeline(tmp_path, monkeypatch, provider):
         ticker = SimpleNamespace(options=['2026-10-16'], option_chain=lambda _: SimpleNamespace(calls=df, puts=df))
         monkeypatch.setattr(yfinance, 'Ticker', lambda _: ticker)
     else:
-        chain = df.assign(symbol='AAPL', expiration=pd.Timestamp('2026-10-16'), optionType='calls')
-        monkeypatch.setattr(yahooquery, 'Ticker', lambda _: SimpleNamespace(option_chain=chain))
+        records = df.assign(expiration=pd.Timestamp('2026-10-16'), optionType='calls').to_dict('records')
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                pass
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def options(self, symbol):
+                return SimpleNamespace(data={'AAPL': records}, errors={})
+        monkeypatch.setattr(yahooquery, 'Client', FakeClient)
     monkeypatch.setattr(option_download.time, 'sleep', lambda _: None)
     monkeypatch.setattr(sys, 'argv', ['options', '--tickers', 'aapl', '--max-expirations', '1', '--output-root', str(tmp_path)])
     option_download.main(provider)

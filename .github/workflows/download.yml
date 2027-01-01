@@ -20,16 +20,20 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: actions/setup-python@v6
+      - name: Set up uv and Python 3.15
+        uses: astral-sh/setup-uv@v10
         with:
-          python-version: '3.12'
+          python-version: '3.15'
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: requirements.txt
 
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+        run: uv pip install -r requirements.txt
 
       - name: Validate scripts
         run: python -m pytest -q
@@ -50,7 +54,7 @@ jobs:
           echo "Downloaded financial data for $(date +'%Y-%m-%d')" >> $GITHUB_STEP_SUMMARY
           echo "Parquet files saved in downloads/ and history/" >> $GITHUB_STEP_SUMMARY
           echo "### Work Log" >> $GITHUB_STEP_SUMMARY
-          cat /tmp/work_log.txt >> "$GITHUB_STEP_SUMMARY"
+          cat /tmp/work_log.txt >> $GITHUB_STEP_SUMMARY
 
       - name: Commit and push downloaded data
         run: |

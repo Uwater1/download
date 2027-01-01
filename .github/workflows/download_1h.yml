@@ -1,16 +1,21 @@
-name: Download 1h US Stock History
+name: Download 1h Stock, Index and ETF History
 
 on:
   workflow_dispatch:
     inputs:
       tickers:
-        description: 'Optional space-separated symbols (default: all US stocks from SEC)'
+        description: 'Optional space-separated symbols (default: all stocks, global indexes, and major ETFs)'
         required: false
         default: ''
       limit:
         description: 'Optional maximum number of symbols for a test run'
         required: false
         default: ''
+      skip_existing:
+        description: 'Skip symbols that already have a history/1h parquet file'
+        required: false
+        type: boolean
+        default: false
 
   repository_dispatch:
     types: [download-1h]
@@ -30,27 +35,31 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - name: Set up uv and Python 3.15
+        uses: astral-sh/setup-uv@v10
         with:
-          python-version: '3.12'
+          python-version: '3.15'
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: requirements.txt
 
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+        run: uv pip install -r requirements.txt
 
       - name: Validate scripts
         run: python -m pytest -q
 
-      - name: Download 1h US stock history
+      - name: Download 1h stock, index and ETF history
         id: download
         shell: bash
         env:
           INPUT_TICKERS: ${{ github.event.inputs.tickers || github.event.client_payload.tickers }}
           INPUT_LIMIT: ${{ github.event.inputs.limit || github.event.client_payload.limit }}
+          INPUT_SKIP_EXISTING: ${{ github.event.inputs.skip_existing || github.event.client_payload.skip_existing }}
           SEC_USER_AGENT: ${{ vars.SEC_USER_AGENT }}
         run: |
           args=()
@@ -60,6 +69,9 @@ jobs:
           fi
           if [ -n "$INPUT_LIMIT" ]; then
             args+=(--limit "$INPUT_LIMIT")
+          fi
+          if [ "$INPUT_SKIP_EXISTING" = "true" ]; then
+            args+=(--skip-existing)
           fi
           status=0
           python download_1h.py "${args[@]}" > /tmp/work_1h_log.txt 2>&1 || status=$?
@@ -72,7 +84,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "## 1h US Stock History Summary"
+            echo "## 1h Stock, Index and ETF History Summary"
             echo "Run completed on $(date +'%Y-%m-%d')"
             echo "Parquet files are stored in history/1h/ with Zstandard level 17 compression."
             if [ -d history/1h ]; then
@@ -97,5 +109,5 @@ jobs:
           if git diff --staged --quiet; then
             exit 0
           fi
-          git commit -m "Update 1h US stock history for $(date +'%Y-%m-%d')"
+          git commit -m "Update 1h stock, index and ETF history for $(date +'%Y-%m-%d')"
           git push

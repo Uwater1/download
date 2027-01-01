@@ -1,9 +1,6 @@
 name: Download 1h US Stock History
 
 on:
-  schedule:
-    - cron: '44 6 * * 6'  # Saturday at 06:44 UTC
-
   workflow_dispatch:
     inputs:
       tickers:

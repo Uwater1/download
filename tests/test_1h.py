@@ -223,3 +223,5 @@ def test_all_workflows_use_latest_actions_uv_and_python_315():
         assert 'actions/checkout@v6' not in text, workflow.name
         assert 'actions/setup-python@v6' not in text, workflow.name
         assert 'python -m pip install' not in text, workflow.name
+        if workflow.name != 'tests.yml':
+            assert 'git pull --rebase origin main' in text, workflow.name

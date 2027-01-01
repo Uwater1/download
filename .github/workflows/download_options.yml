@@ -65,4 +65,7 @@ jobs:
           # Only commit if there are actually changes
           git diff --staged --quiet || git commit -m "Add options data for $(date +'%Y-%m-%d')"
           
-          git push
+          git push || {
+            git pull --rebase origin main
+            git push
+          }

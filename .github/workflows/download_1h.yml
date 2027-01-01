@@ -110,4 +110,7 @@ jobs:
             exit 0
           fi
           git commit -m "Update 1h stock, index and ETF history for $(date +'%Y-%m-%d')"
-          git push
+          git push || {
+            git pull --rebase origin main
+            git push
+          }

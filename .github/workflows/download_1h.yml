@@ -38,6 +38,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          sparse-checkout: .
 
       - name: Set up uv and Python 3.15
         uses: astral-sh/setup-uv@v10.4.2
@@ -49,9 +50,6 @@ jobs:
 
       - name: Install dependencies
         run: uv pip install -r requirements.txt
-
-      - name: Validate scripts
-        run: python -m pytest -q
 
       - name: Download 1h stock, index and ETF history
         id: download
@@ -71,7 +69,11 @@ jobs:
             args+=(--limit "$INPUT_LIMIT")
           fi
           if [ "$INPUT_SKIP_EXISTING" = "true" ]; then
-            args+=(--skip-existing)
+            git ls-tree -r --name-only HEAD history/1h \
+              | sed -n 's#^history/1h/\(.*\)\.parquet$#\1#p' > /tmp/existing_1h_symbols.txt
+            args+=(--skip-existing --skip-existing-list /tmp/existing_1h_symbols.txt)
+          else
+            git sparse-checkout add history/1h
           fi
           status=0
           python download_1h.py "${args[@]}" > /tmp/work_1h_log.txt 2>&1 || status=$?
@@ -88,7 +90,7 @@ jobs:
             echo "Run completed on $(date +'%Y-%m-%d')"
             echo "Parquet files are stored in history/1h/ with Zstandard level 17 compression."
             if [ -d history/1h ]; then
-              echo "Parquet files present: $(find history/1h -maxdepth 1 -name '*.parquet' | wc -l)"
+              echo "Parquet files present: $(git ls-files --cached --others --exclude-standard history/1h | grep -c '\.parquet$' || true)"
             fi
             echo "### Work Log"
             if [ -f /tmp/work_1h_log.txt ]; then
@@ -105,7 +107,7 @@ jobs:
           fi
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add history/1h
+          git add --sparse history/1h
           if git diff --staged --quiet; then
             exit 0
           fi

@@ -54,7 +54,7 @@ The old `missing.md` report used a simplified session heuristic and is not a rel
 
 ## Automation
 
-GitHub Actions use uv with Python 3.15 and the pinned dependency file. The weekly workflow runs Saturday at 05:44 UTC; `download_1h.yml` is manual-only (`workflow_dispatch` or the `download-1h` `repository_dispatch` event) and downloads maximum available 1h history for US stocks, global indexes, and major ETFs into `history/1h/`. Other download workflows are manual. Data-writing workflows share a concurrency group. Tests run on pull requests, pushes to `main`, and manual dispatch without downloading or pushing market data. Local setup does not trigger Actions or push changes.
+GitHub Actions use uv with Python 3.15 and the pinned dependency file. Workflows use sparse checkouts to avoid fetching unused Parquet datasets. The weekly workflow runs Saturday at 05:44 UTC; `download_1h.yml` is manual-only (`workflow_dispatch` or the `download-1h` `repository_dispatch` event) and downloads maximum available 1h history for US stocks, global indexes, and major ETFs into `history/1h/`. Other download workflows are manual. Data-writing workflows share a concurrency group and do not run the test suite. Tests run on pull requests, pushes to `main`, and manual dispatch; they include a live maximum-history daily AAPL download, Zstandard-17 Parquet compression check, and read-back verification in `tests/live_smoke.py`, without pushing market data. Local setup does not trigger Actions or push changes.
 
 ## License
 

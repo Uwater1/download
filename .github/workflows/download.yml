@@ -23,6 +23,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          sparse-checkout: |
+            history/1m
 
       - name: Set up uv and Python 3.15
         uses: astral-sh/setup-uv@v10.4.2
@@ -34,9 +36,6 @@ jobs:
 
       - name: Install dependencies
         run: uv pip install -r requirements.txt
-
-      - name: Validate scripts
-        run: python -m pytest -q
 
       - name: Run download script
         id: download
@@ -60,7 +59,7 @@ jobs:
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add downloads/ history/
+          git add --sparse downloads/1m history/1m
           git diff --staged --quiet || git commit -m "Add downloaded data for $(date +'%Y-%m-%d')"
           git push || {
             git pull --rebase origin main

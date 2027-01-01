@@ -198,6 +198,41 @@ def test_skip_existing_does_not_redownload_present_symbols(tmp_path, monkeypatch
     assert stats['attempted'] == 0
 
 
+def test_skip_existing_list_skips_symbols_without_checkout(tmp_path, monkeypatch):
+    skip_file = tmp_path / 'existing.txt'
+    skip_file.write_text('aapl\n# comment\n^gspc\n\n')
+    calls = []
+
+    def fake_download(target, *args, **kwargs):
+        calls.append(target)
+        targets = [target] if isinstance(target, str) else list(target)
+        return price_frame(targets)
+
+    monkeypatch.setattr(download_1h.yf, 'download', fake_download)
+    monkeypatch.setattr(download_1h.time, 'sleep', lambda _: None)
+    stats = download_1h.download_symbols(
+        ['AAPL', '^GSPC', 'SPY'], output_root=tmp_path, batch_size=2,
+        sleep_between_batches=0, skip_existing_list=skip_file,
+    )
+    assert stats['skipped'] == ['AAPL', '^GSPC']
+    assert stats['downloaded'] == ['SPY']
+    assert stats['attempted'] == 1
+    assert calls == ['SPY']
+    assert not (tmp_path / 'history/1h/AAPL.parquet').exists()
+    assert (tmp_path / 'history/1h/SPY.parquet').exists()
+
+    monkeypatch.setattr(
+        download_1h.yf, 'download',
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError('should not download')),
+    )
+    stats = download_1h.main([
+        '--tickers', 'AAPL', '^GSPC', '--output-root', str(tmp_path),
+        '--skip-existing-list', str(skip_file),
+    ])
+    assert stats['skipped'] == ['AAPL', '^GSPC']
+    assert stats['attempted'] == 0
+
+
 def test_1h_workflow_is_manual_and_updated():
     root = Path(__file__).resolve().parents[1]
     workflow = root / '.github/workflows/download_1h.yml'
@@ -207,6 +242,12 @@ def test_1h_workflow_is_manual_and_updated():
     assert 'workflow_dispatch' in text
     assert 'skip_existing' in text
     assert '--skip-existing' in text
+    assert '--skip-existing-list' in text
+    assert 'sparse-checkout: .' in text
+    assert 'git ls-tree -r --name-only HEAD history/1h' in text
+    assert 'git sparse-checkout add history/1h' in text
+    assert 'git add --sparse history/1h' in text
+    assert 'python -m pytest' not in text
     assert 'schedule:' not in text
     assert 'cron:' not in text
 
@@ -223,5 +264,11 @@ def test_all_workflows_use_latest_actions_uv_and_python_315():
         assert 'actions/checkout@v6' not in text, workflow.name
         assert 'actions/setup-python@v6' not in text, workflow.name
         assert 'python -m pip install' not in text, workflow.name
+        assert 'sparse-checkout:' in text, workflow.name
         if workflow.name != 'tests.yml':
             assert 'git pull --rebase origin main' in text, workflow.name
+            assert 'git add --sparse' in text, workflow.name
+            assert 'python -m pytest' not in text, workflow.name
+        else:
+            assert 'python -m pytest -q' in text, workflow.name
+            assert 'tests/live_smoke.py' in text, workflow.name

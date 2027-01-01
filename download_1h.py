@@ -231,6 +231,20 @@ def load_tickers_file(path):
     return tickers_from_sec_payload(payload)
 
 
+def load_skip_existing_list(path):
+    """Load normalized symbols from a newline/whitespace/CSV list."""
+    symbols = set()
+    text = Path(path).read_text(encoding='utf-8')
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        for token in re.split(r'[\s,]+', line):
+            if token:
+                symbols.add(normalize_symbol(token))
+    return symbols
+
+
 def _extract_symbol_frame(data, symbol):
     """Extract and normalize one ticker's frame from a batched yfinance response."""
     if data is None or data.empty:
@@ -305,6 +319,7 @@ def download_symbols(
     sleep_between_batches=1.0,
     compression_level=COMPRESSION_LEVEL,
     skip_existing=False,
+    skip_existing_list=None,
 ):
     """Download and save 1h history for symbols; return success/failure statistics."""
     symbols = list(dict.fromkeys(normalize_symbol(symbol) for symbol in symbols))
@@ -315,10 +330,15 @@ def download_symbols(
 
     original_total = len(symbols)
     skipped = []
-    if skip_existing:
+    listed_existing = (
+        load_skip_existing_list(skip_existing_list)
+        if skip_existing_list is not None
+        else set()
+    )
+    if skip_existing or skip_existing_list is not None:
         remaining = []
         for symbol in symbols:
-            if (history_dir / f'{symbol}.parquet').exists():
+            if symbol in listed_existing or (history_dir / f'{symbol}.parquet').exists():
                 skipped.append(symbol)
             else:
                 remaining.append(symbol)
@@ -416,6 +436,10 @@ def parse_args(argv=None):
         '--skip-existing', action='store_true',
         help='Skip symbols that already have a history/1h parquet file',
     )
+    parser.add_argument(
+        '--skip-existing-list', type=Path,
+        help='Newline/CSV file of symbols to skip even if their files are not checked out',
+    )
     parser.add_argument('--no-stocks', action='store_true',
                         help='Exclude US stocks from the default universe')
     parser.add_argument('--no-indexes', action='store_true',
@@ -470,6 +494,7 @@ def main(argv=None):
         sleep_between_batches=args.sleep,
         compression_level=COMPRESSION_LEVEL,
         skip_existing=args.skip_existing,
+        skip_existing_list=args.skip_existing_list,
     )
 
     print(

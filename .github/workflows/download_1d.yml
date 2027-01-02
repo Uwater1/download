@@ -1,0 +1,118 @@
+name: Download 1d Stock, Index, ETF, Crypto, Forex and Bond History
+
+on:
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: 'Optional space-separated symbols (default: all stocks, indexes, ETFs, crypto, forex, bonds, and futures)'
+        required: false
+        default: ''
+      limit:
+        description: 'Optional maximum number of symbols for a test run'
+        required: false
+        default: ''
+      skip_existing:
+        description: 'Skip symbols that already have a history/1d parquet file'
+        required: false
+        type: boolean
+        default: false
+
+  repository_dispatch:
+    types: [download-1d]
+
+concurrency:
+  group: financial-data-writes
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  download-1d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          sparse-checkout: .
+
+      - name: Set up uv and Python 3.15
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: '3.15'
+          activate-environment: true
+          enable-cache: true
+          cache-dependency-glob: requirements.txt
+
+      - name: Install dependencies
+        run: uv pip install -r requirements.txt
+
+      - name: Download 1d stock, index, ETF, crypto, forex and bond history
+        id: download
+        shell: bash
+        env:
+          INPUT_TICKERS: ${{ github.event.inputs.tickers || github.event.client_payload.tickers }}
+          INPUT_LIMIT: ${{ github.event.inputs.limit || github.event.client_payload.limit }}
+          INPUT_SKIP_EXISTING: ${{ github.event.inputs.skip_existing || github.event.client_payload.skip_existing }}
+          SEC_USER_AGENT: ${{ vars.SEC_USER_AGENT }}
+        run: |
+          args=()
+          if [ -n "$INPUT_TICKERS" ]; then
+            read -r -a syms <<< "$INPUT_TICKERS"
+            args+=(--tickers "${syms[@]}")
+          fi
+          if [ -n "$INPUT_LIMIT" ]; then
+            args+=(--limit "$INPUT_LIMIT")
+          fi
+          if [ "$INPUT_SKIP_EXISTING" = "true" ]; then
+            git ls-tree -r --name-only HEAD history/1d \
+              | sed -n 's#^history/1d/\(.*\)\.parquet$#\1#p' > /tmp/existing_1d_symbols.txt
+            args+=(--skip-existing --skip-existing-list /tmp/existing_1d_symbols.txt)
+          else
+            git sparse-checkout add history/1d
+          fi
+          status=0
+          python download_1d.py "${args[@]}" > /tmp/work_1d_log.txt 2>&1 || status=$?
+          cat /tmp/work_1d_log.txt
+          echo '### Download log' >> "$GITHUB_STEP_SUMMARY"
+          tail -n 500 /tmp/work_1d_log.txt >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: Write work summary
+        if: always()
+        run: |
+          {
+            echo "## 1d Stock, Index, ETF, Crypto, Forex and Bond History Summary"
+            echo "Run completed on $(date +'%Y-%m-%d')"
+            echo "Parquet files are stored in history/1d/ with Zstandard level 17 compression."
+            if [ -d history/1d ]; then
+              echo "Parquet files present: $(git ls-files --cached --others --exclude-standard history/1d | grep -c '\.parquet$' || true)"
+            fi
+            echo "### Work Log"
+            if [ -f /tmp/work_1d_log.txt ]; then
+              tail -n 500 /tmp/work_1d_log.txt
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit and push 1d data
+        if: always()
+        shell: bash
+        run: |
+          if [ ! -d history/1d ]; then
+            exit 0
+          fi
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add --sparse history/1d
+          if git diff --staged --quiet; then
+            exit 0
+          fi
+          git commit -m "Update 1d stock, index, ETF, crypto, forex and bond history for $(date +'%Y-%m-%d')"
+          git push || {
+            git pull --rebase origin main
+            git push
+          }

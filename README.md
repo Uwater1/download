@@ -19,6 +19,7 @@ Yahoo access requires `query1.finance.yahoo.com`, `query2.finance.yahoo.com`, `f
 .venv/bin/python download_2m.py
 .venv/bin/python 5m.py
 .venv/bin/python download_1h.py
+.venv/bin/python download_1d.py
 .venv/bin/python download_options.py
 .venv/bin/python download_options_yq.py
 ```
@@ -26,6 +27,8 @@ Yahoo access requires `query1.finance.yahoo.com`, `query2.finance.yahoo.com`, `f
 Use `--tickers aapl` and `--output-root /tmp/price-smoke` for a small isolated check. Options also accept `--max-expirations 1`. Defaults include all configured assets. One-minute requests cover eight days; two- and five-minute requests cover sixty days, subject to Yahoo availability.
 
 `download_1h.py` (also runnable as `.venv/bin/python 1h.py`) builds its default universe from the complete US stock ticker list in the SEC's `company_tickers_exchange.json` (with `company_tickers.json` fallback), a comprehensive list of US and global indexes, and major ETFs. It downloads `interval='1h'` with `period='max'` (Yahoo/yfinance's 730-day limit for hourly bars). Results are merged into `history/1h/<Yahoo-symbol>.parquet` with Zstandard level 17 compression. Because the combined universe includes symbols that may have no Yahoo history, individual failures are logged and the run succeeds when at least one attempted symbol succeeds; use `--fail-on-error` to make any failure exit nonzero. Use `--skip-existing` to avoid re-downloading symbols that already have a `history/1h` parquet, `--no-stocks` / `--no-indexes` / `--no-etfs` to select universe categories, and `--tickers`, `--tickers-file`, or `--limit` for isolated checks. Override the SEC User-Agent with `SEC_USER_AGENT` if needed.
+
+`download_1d.py` (also runnable as `.venv/bin/python 1d.py`) mirrors the hourly downloader for daily history into `history/1d/<Yahoo-symbol>.parquet` using `interval='1d'`, `period='max'`, and Zstandard level 17 compression. Its default universe contains everything in the 1h universe plus cryptocurrencies (`BTC-USD`, `ETH-USD`, etc.), forex pairs and the dollar index (`EURUSD=X`, `USDJPY=X`, `DX-Y.NYB`, etc.), Treasury yields/bond futures/bond ETFs (`^TNX`, `ZB=F`, `TLT`, etc.), and major commodity/index futures (`GC=F`, `CL=F`, `ES=F`, etc.). The `--no-crypto`, `--no-forex`, `--no-bonds`, and `--no-futures` flags select or exclude these additional categories alongside the shared `--no-stocks` / `--no-indexes` / `--no-etfs` flags.
 
 Price snapshots are written to `downloads/<interval>/<UTC-date>/<Yahoo-symbol>.parquet` and immediately merged into `history/<interval>/<Yahoo-symbol>.parquet`. Schema: `Datetime, Open, High, Low, Close, Volume`. Timestamps retain UTC timezone information; numeric prices use float64 without rounding. Adjustment is explicitly enabled to retain the previous yfinance behavior. The latest downloaded observation wins timestamp collisions. Intervals are never mixed.
 
@@ -54,7 +57,7 @@ The old `missing.md` report used a simplified session heuristic and is not a rel
 
 ## Automation
 
-GitHub Actions use uv with Python 3.15 and the pinned dependency file. Workflows use sparse checkouts to avoid fetching unused Parquet datasets. The weekly workflow runs Saturday at 05:44 UTC; `download_1h.yml` is manual-only (`workflow_dispatch` or the `download-1h` `repository_dispatch` event) and downloads maximum available 1h history for US stocks, global indexes, and major ETFs into `history/1h/`. Other download workflows are manual. Data-writing workflows share a concurrency group and do not run the test suite. Tests run on pull requests, pushes to `main`, and manual dispatch; they include a live maximum-history daily AAPL download, Zstandard-17 Parquet compression check, and read-back verification in `tests/live_smoke.py`, without pushing market data. Local setup does not trigger Actions or push changes.
+GitHub Actions use uv with Python 3.15 and the pinned dependency file. Workflows use sparse checkouts to avoid fetching unused Parquet datasets. The weekly workflow runs Saturday at 05:44 UTC; `download_1h.yml` is manual-only (`workflow_dispatch` or the `download-1h` `repository_dispatch` event) and downloads maximum available 1h history for US stocks, global indexes, and major ETFs into `history/1h/`. `download_1d.yml` is likewise manual (`workflow_dispatch` or `download-1d` `repository_dispatch`) and writes daily history including crypto, forex, bonds, and futures into `history/1d/`. Other download workflows are manual. Data-writing workflows share a concurrency group and do not run the test suite. Tests run on pull requests, pushes to `main`, and manual dispatch; they include a live maximum-history daily AAPL download, Zstandard-17 Parquet compression check, and read-back verification in `tests/live_smoke.py`, without pushing market data. Local setup does not trigger Actions or push changes.
 
 ## License
 
